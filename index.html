@@ -4,7 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Which train should I catch? · Live rail reliability</title>
-<meta name="description" content="How late are trains really? Every scheduled departure on Midlands routes, scored on its real record. Updated every morning.">
+<meta name="description" content="How late are trains really? Every scheduled departure on Midlands routes, scored on its real record, plus punctuality for every station in Britain.">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin="" defer></script>
 <style>
   :root {
     --ink: #1d2433; --muted: #5d6679; --faint: #98a0b0; --line: #e4e7ee; --bg: #f5f6f9; --card: #fff;
@@ -54,7 +56,7 @@
   .tag { display: inline-block; font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 999px; margin-left: 6px; }
   .tag.best { background: rgba(31,157,107,.12); color: var(--ok); }
   .tag.worst { background: rgba(201,54,47,.10); color: var(--bad); }
-  .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
+  .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 16px; }
   .cols { display: flex; align-items: flex-end; gap: 4px; height: 120px; padding-top: 6px; }
   .cols div { flex: 1; background: var(--accent); border-radius: 4px 4px 0 0; min-height: 2px; position: relative; opacity: .85; }
   .cols div:hover { opacity: 1; }
@@ -70,6 +72,25 @@
   ul.reasons { margin: 0; padding-left: 18px; font-size: 14px; }
   footer { margin-top: 36px; font-size: 13px; color: var(--muted); border-top: 1px solid var(--line); padding-top: 18px; }
   .scroll { overflow-x: auto; }
+  .tabs { display: flex; gap: 8px; margin-top: 22px; flex-wrap: wrap; }
+  .tabs button { font: inherit; font-size: 15px; font-weight: 600; border: 1px solid var(--line); background: var(--card);
+                 color: var(--muted); padding: 10px 16px; border-radius: 999px; cursor: pointer; }
+  .tabs button[aria-selected="true"] { background: var(--ink); color: #fff; border-color: var(--ink); }
+  input.search { font: inherit; font-size: 17px; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--line);
+                 width: 100%; max-width: 520px; background: var(--card); color: var(--ink); }
+  .result { display: grid; grid-template-columns: minmax(220px, 300px) 1fr; gap: 18px; align-items: start; }
+  .big { font-size: 46px; font-weight: 800; letter-spacing: -0.03em; line-height: 1; }
+  .pill { display: inline-block; font-size: 12px; font-weight: 700; padding: 3px 9px; border-radius: 999px; }
+  .pill.good { background: rgba(31,157,107,.12); color: var(--ok); } .pill.bad { background: rgba(201,54,47,.10); color: var(--bad); }
+  .facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; margin-top: 12px; }
+  .facts div { background: var(--bg); border-radius: 10px; padding: 10px 12px; font-size: 13px; color: var(--muted); }
+  .facts b { display: block; font-size: 18px; color: var(--ink); }
+  #map { height: 560px; border-radius: 12px; border: 1px solid var(--line); }
+  #map .leaflet-tile-pane { filter: grayscale(1) contrast(0.85) brightness(1.08); }   /* quiet grey background so the dots stand out */
+  .scale { height: 10px; border-radius: 5px; background: linear-gradient(90deg, #c9362f, #e8743b, #f2d23d, #7cc8a4, #1f9d6b); max-width: 320px; }
+  .scale-labels { display: flex; justify-content: space-between; max-width: 320px; font-size: 12px; color: var(--muted); }
+  ol.pain { margin: 0; padding-left: 22px; font-size: 14px; } ol.pain li { padding: 4px 0; }
+  @media (max-width: 700px) { .result { grid-template-columns: 1fr; } #map { height: 440px; } }
   @media (max-width: 600px) { .hbar { grid-template-columns: 120px 1fr 48px; } .hide-sm { display: none; } }
 </style>
 </head>
@@ -81,8 +102,13 @@
     <p class="lede">Every scheduled departure on these routes, scored on its real record: how often it actually arrives on time.
       Pick your journey and avoid the trains that are always late.</p>
     <div class="live"><span class="dot"></span><span id="updated">Loading…</span></div>
+    <div class="tabs" role="tablist">
+      <button role="tab" data-tab="routes" aria-selected="true">🚆 Which train should I catch?</button>
+      <button role="tab" data-tab="national" aria-selected="false">🇬🇧 How punctual is your station?</button>
+    </div>
   </header>
 
+  <div id="tab-routes">
   <section>
     <div class="controls">
       <label for="route" class="note" style="width:100%">Your journey</label>
@@ -139,13 +165,73 @@
     <p class="sub">% of station stops within 3 minutes, across the stations tracked here</p>
     <div id="operators"></div>
   </section>
+  </div>
+
+  <div id="tab-national" hidden>
+    <section>
+      <h2>How punctual is your station?</h2>
+      <p class="sub">Every station in Great Britain: % of trains arriving within 3 minutes of the timetable over the latest year,
+        from official Office of Rail and Road figures. <span id="natUpdated"></span></p>
+      <input class="search" id="stationSearch" list="stationList" placeholder="Type a station, e.g. Tamworth" autocomplete="off" aria-label="Search for a station">
+      <datalist id="stationList"></datalist>
+    </section>
+
+    <section class="card" id="stationCard" hidden>
+      <div class="result">
+        <div>
+          <div class="kicker" id="stRegion"></div>
+          <h2 id="stName" style="font-size:26px;margin:4px 0 10px"></h2>
+          <div class="big" id="stT3"></div>
+          <div class="note">of trains within 3 minutes</div>
+          <p id="stRank" style="margin:12px 0 0;font-weight:600"></p>
+          <p id="stVsGb" class="note" style="margin:4px 0 0"></p>
+        </div>
+        <div>
+          <p class="sub" style="margin-bottom:6px">Last 2 years, period by period: <b style="color:var(--accent)">this station</b> vs <b style="color:var(--faint)">Great Britain</b></p>
+          <svg id="stTrend" viewBox="0 0 600 170" style="width:100%;height:170px" aria-label="Trend chart"></svg>
+          <div class="facts" id="stFacts"></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>The map</h2>
+      <p class="sub">Each dot is a station: colour shows punctuality, size shows how many passengers use it. Click a dot for details.
+        <label style="margin-left:8px"><input type="checkbox" id="showAll"> include small stations</label></p>
+      <div id="map"></div>
+      <div style="margin-top:10px"><div class="scale"></div><div class="scale-labels"><span>60% or less</span><span>78%</span><span>95%+</span></div></div>
+    </section>
+
+    <section class="grid2">
+      <div class="card">
+        <h2>The autumn slump</h2>
+        <p class="sub">Great Britain, % within 3 minutes by time of year (average of recent years). Leaves on the line are real.</p>
+        <div class="cols" id="season"></div><div class="axis" id="seasonAxis"></div>
+      </div>
+      <div class="card">
+        <h2>Regions</h2>
+        <p class="sub">% of trains within 3 minutes, latest year</p>
+        <div id="regions"></div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Where late trains hit the most people</h2>
+      <p class="sub">Estimated passenger journeys a year that start or end on a train more than 3 minutes late
+        (station passengers × share of late trains). A rough guide, not an exact count.</p>
+      <ol class="pain" id="pain"></ol>
+    </section>
+  </div>
 
   <footer>
     <p><b>How it works.</b> A small automated job collects yesterday's trains every morning and this page rebuilds itself from them.
       <b>On time</b> means arriving early or less than a minute late; <b>within 3 min</b> matches the rail industry's "Time to 3" measure.
       Figures cover the most recent <span id="windowDays"></span> days, so a train seen on only a few days can swing a lot.</p>
     <p>Only totals are published here: no personal data. Built by <a href="https://github.com/isobel-hannington">Isobel Hannington</a>.</p>
-    <p><b>Train running data: <a href="https://www.realtimetrains.co.uk/">Realtime Trains</a>.</b></p>
+    <p><b>Train running data: <a href="https://www.realtimetrains.co.uk/">Realtime Trains</a>.</b>
+      Station punctuality and passenger numbers: <a href="https://dataportal.orr.gov.uk/">Office of Rail and Road</a>
+      (Tables 3130a and 1410), under the Open Government Licence. Station locations:
+      <a href="https://github.com/davwheat/uk-railway-stations">uk-railway-stations</a>. Map: © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors.</p>
   </footer>
 </div>
 
@@ -225,7 +311,7 @@ function render() {
   $('reasonsCard').style.display = anyReasons ? '' : 'none';
   $('reasons').innerHTML = reasons.length ? reasons.map(x => `<li>${esc(x.reason)} <span class="note">(${x.trains} train${x.trains === 1 ? '' : 's'})</span></li>`).join('')
     : '<li class="note">No reasons recorded on this route yet.</li>';
-  history.replaceState(null, '', `?route=${state.route}`);
+  history.replaceState(null, '', `?route=${state.route}${location.hash}`);
   renderLeagues();
 }
 
@@ -248,7 +334,161 @@ function hbar(name, v, mine, tip) {
   return `<div class="hbar${mine ? ' mine' : ''}" title="${tip}"><span class="name">${esc(name)}</span>
     <div class="track"><div class="fill" style="width:${v || 0}%"></div></div><span class="num">${fmt(v)}</span></div>`;
 }
+// ======================= Tabs =======================
+document.querySelectorAll('.tabs button').forEach(b => b.addEventListener('click', () => showTab(b.dataset.tab)));
+function showTab(t) {
+  document.querySelectorAll('.tabs button').forEach(b => b.setAttribute('aria-selected', String(b.dataset.tab === t)));
+  $('tab-routes').hidden = t !== 'routes';
+  $('tab-national').hidden = t !== 'national';
+  if (t === 'national') {
+    if (!location.hash.startsWith('#station')) history.replaceState(null, '', location.search + '#station');
+    loadNational();
+    if (map) setTimeout(() => map.invalidateSize(), 50);
+  } else {
+    history.replaceState(null, '', location.search);
+  }
+}
+// ======================= Every station in Britain =======================
+let NAT = null, map = null, dots = null;
+
+function colourFor(v) {            // 60% or less = red ... 95%+ = green
+  if (v === null || v === undefined) return '#98a0b0';
+  const stops = [[60, [201, 54, 47]], [69, [232, 116, 59]], [78, [242, 210, 61]], [87, [124, 200, 164]], [95, [31, 157, 107]]];
+  if (v <= 60) return 'rgb(201,54,47)';
+  if (v >= 95) return 'rgb(31,157,107)';
+  for (let i = 1; i < stops.length; i++) {
+    const [x0, c0] = stops[i - 1], [x1, c1] = stops[i];
+    if (v <= x1) { const t = (v - x0) / (x1 - x0); return `rgb(${c0.map((c, k) => Math.round(c + (c1[k] - c) * t)).join(',')})`; }
+  }
+}
+function ordinal(n) { const s = ['th', 'st', 'nd', 'rd'], v = n % 100; return n.toLocaleString('en-GB') + (s[(v - 20) % 10] || s[v] || s[0]); }
+
+function loadNational() {
+  if (NAT) return;
+  NAT = 'loading';
+  fetch('data/national.json', { cache: 'no-store' }).then(r => r.json()).then(d => { NAT = d; initNational(); })
+    .catch(() => { NAT = null; $('natUpdated').textContent = 'Could not load the station data.'; });
+}
+
+function initNational() {
+  const d = NAT;
+  $('natUpdated').textContent = `Latest year to the period starting ${niceDate(d.latest_period)} ${d.latest_period.slice(0, 4)}. ` +
+    `Great Britain overall: ${fmt(d.gb_time_to_3)}.`;
+  $('stationList').innerHTML = d.stations.map(s => `<option value="${esc(s.name)}">`).join('');
+  const inp = $('stationSearch');
+  const pick = () => { const s = findStation(inp.value); if (s) showStation(s, true); };
+  inp.addEventListener('input', pick);
+  inp.addEventListener('change', pick);
+
+  cols('season', 'seasonAxis', d.season.map(x => ({ v: Math.max(2, (x.t3 - 70) * 5), label: x.starts.split(' ')[1],
+    tip: `Period ${x.period} (from about ${x.starts}) · ${fmt(x.t3)} within 3 min` })));
+  $('regions').innerHTML = d.regions.map(r => hbar(r.region, r.t3, false,
+    `${r.stations} stations · ${r.passengers_m}m passenger journeys a year`)).join('');
+  const pain = [...d.stations].filter(s => s.late_journeys_m).sort((a, b) => b.late_journeys_m - a.late_journeys_m).slice(0, 10);
+  $('pain').innerHTML = pain.map(s => `<li><a href="#station=${s.crs}" data-crs="${s.crs}"><b>${esc(s.name)}</b></a>: about
+    <b>${s.late_journeys_m.toFixed(1)} million</b> journeys on late trains a year <span class="note">(${fmt(s.t3)} within 3 min,
+    ${(s.passengers / 1e6).toFixed(1)}m passengers)</span></li>`).join('');
+  $('pain').querySelectorAll('a').forEach(a => a.addEventListener('click', e => {
+    e.preventDefault(); showStation(d.stations.find(s => s.crs === a.dataset.crs), true); }));
+
+  initMap();
+  $('showAll').addEventListener('change', drawDots);
+  const code = (location.hash.split('=')[1] || '').toUpperCase();
+  const start = d.stations.find(s => s.crs === code);
+  if (start) showStation(start, false);
+}
+
+function findStation(v) {
+  const q = v.trim().toLowerCase();
+  if (!q) return null;
+  return NAT.stations.find(s => s.name.toLowerCase() === q) || NAT.stations.find(s => (s.crs || '').toLowerCase() === q);
+}
+
+function showStation(s, scroll) {
+  const d = NAT;
+  $('stationCard').hidden = false;
+  $('stationSearch').value = s.name;
+  $('stRegion').textContent = `${s.region} · ${s.crs}`;
+  $('stName').textContent = s.name;
+  $('stT3').textContent = fmt(s.t3);
+  $('stT3').style.color = colourFor(s.t3);
+  if (s.busy && s.rank) {
+    const share = s.rank / d.busy_count;
+    const pill = share <= 0.25 ? '<span class="pill good">Top quarter</span>' : share >= 0.75 ? '<span class="pill bad">Bottom quarter</span>' : '';
+    $('stRank').innerHTML = `Ranked ${ordinal(s.rank)} of ${d.busy_count.toLocaleString('en-GB')} busy stations ${pill}`;
+  } else {
+    $('stRank').textContent = 'Not ranked: too few trains for a fair comparison';
+  }
+  const diff = s.t3 - d.gb_time_to_3;
+  $('stVsGb').textContent = Math.abs(diff) < 0.5 ? 'About the same as Great Britain overall.'
+    : `${Math.abs(diff).toFixed(1)} points ${diff > 0 ? 'better' : 'worse'} than Great Britain overall (${fmt(d.gb_time_to_3)}).`;
+  $('stFacts').innerHTML = [
+    [s.passengers ? (s.passengers >= 1e6 ? (s.passengers / 1e6).toFixed(1) + 'm' : s.passengers.toLocaleString('en-GB')) : '–', 'passenger journeys a year'],
+    [fmt(s.cancelled), 'of scheduled stops cancelled'],
+    [s.late_journeys_m >= 0.1 ? s.late_journeys_m.toFixed(1) + 'm' : (s.late_journeys_m * 1e6 >= 1000 ? Math.round(s.late_journeys_m * 1e3) + 'k' : 'under 1k'), 'journeys on late trains (est.)'],
+  ].map(([v, l]) => `<div><b>${v}</b>${l}</div>`).join('');
+  drawTrend(s);
+  history.replaceState(null, '', `${location.search}#station=${s.crs}`);
+  if (map) {
+    map.setView([s.lat, s.lon], Math.max(map.getZoom(), 9));
+    const m = dots && dots.getLayers().find(l => l.options.crs === s.crs);
+    if (m) m.openPopup();
+  }
+  if (scroll) $('stationCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+function drawTrend(s) {
+  const d = NAT, W = 600, H = 170, padL = 34, padB = 22, padT = 8;
+  const vals = s.trend.concat(d.gb_trend).filter(v => v !== null);
+  const lo = Math.min(50, Math.floor(Math.min(...vals) / 10) * 10), hi = 100;
+  const x = i => padL + i * (W - padL - 8) / Math.max(1, d.periods.length - 1);
+  const y = v => padT + (hi - v) * (H - padT - padB) / (hi - lo);
+  const line = arr => arr.map((v, i) => v === null ? null : `${x(i).toFixed(1)},${y(v).toFixed(1)}`).filter(Boolean).join(' ');
+  let g = '';
+  for (let v = lo; v <= hi; v += 10) g += `<line x1="${padL}" x2="${W - 8}" y1="${y(v)}" y2="${y(v)}" stroke="#e4e7ee"/>
+    <text x="${padL - 6}" y="${y(v) + 4}" font-size="11" fill="#98a0b0" text-anchor="end">${v}%</text>`;
+  const first = niceDate(d.periods[0]) + ' ' + d.periods[0].slice(0, 4), last = niceDate(d.periods.at(-1)) + ' ' + d.periods.at(-1).slice(0, 4);
+  $('stTrend').innerHTML = g +
+    `<polyline points="${line(d.gb_trend)}" fill="none" stroke="#98a0b0" stroke-width="2" stroke-dasharray="5 4"/>` +
+    `<polyline points="${line(s.trend)}" fill="none" stroke="#2f5bea" stroke-width="3" stroke-linejoin="round"/>` +
+    `<text x="${padL}" y="${H - 4}" font-size="11" fill="#98a0b0">${first}</text>` +
+    `<text x="${W - 8}" y="${H - 4}" font-size="11" fill="#98a0b0" text-anchor="end">${last}</text>`;
+}
+
+function initMap() {
+  if (map || typeof L === 'undefined') { if (typeof L === 'undefined') setTimeout(initMap, 300); return; }
+  map = L.map('map', { scrollWheelZoom: false }).setView([54.3, -2.6], 5.4);
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors', maxZoom: 18 }).addTo(map);
+  drawDots();
+  setTimeout(() => map.invalidateSize(), 100);
+}
+
+function drawDots() {
+  if (!map) return;
+  if (dots) dots.remove();
+  const all = $('showAll').checked;
+  const list = NAT.stations.filter(s => s.lat !== null && s.t3 !== null && (all || s.busy))
+    .sort((a, b) => (b.passengers || 0) - (a.passengers || 0));          // big stations first, so small ones sit on top
+  dots = L.layerGroup(list.map(s => {
+    const r = Math.min(18, Math.max(all ? 2 : 3, 2 + Math.sqrt(s.passengers || 0) / 600));
+    const m = L.circleMarker([s.lat, s.lon], { radius: r, fillColor: colourFor(s.t3), color: '#ffffff', weight: 0.6,
+      fillOpacity: 0.85, crs: s.crs });
+    m.bindPopup(`<b>${esc(s.name)}</b><br>${fmt(s.t3)} within 3 minutes` +
+      (s.busy && s.rank ? `<br>${ordinal(s.rank)} of ${NAT.busy_count.toLocaleString('en-GB')}` : '') +
+      `<br><a href="#station=${s.crs}">More about this station</a>`);
+    m.on('popupopen', e => {
+      const a = e.popup.getElement().querySelector('a');
+      if (a) a.addEventListener('click', ev => { ev.preventDefault(); showStation(s, true); });
+    });
+    return m;
+  })).addTo(map);
+}
+
 function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+
+// Open the station tab straight away if the link asks for it (e.g. ...#station=TAM)
+if (location.hash.startsWith('#station')) showTab('national');
 </script>
 </body>
 </html>
