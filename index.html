@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Which train should I catch? · Live rail reliability</title>
+<meta name="description" content="How late are trains really? Every scheduled departure on Midlands routes, scored on its real record. Updated every morning.">
+<style>
+  :root {
+    --ink: #1d2433; --muted: #5d6679; --faint: #98a0b0; --line: #e4e7ee; --bg: #f5f6f9; --card: #fff;
+    --accent: #2f5bea; --ok: #1f9d6b; --ok-2: #7cc8a4; --amber: #f2b33d; --late: #e8743b; --bad: #c9362f;
+    --radius: 14px;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: "Segoe UI", system-ui, -apple-system, Roboto, Helvetica, Arial, sans-serif;
+         color: var(--ink); background: var(--bg); line-height: 1.45; }
+  a { color: var(--accent); }
+  .wrap { max-width: 1040px; margin: 0 auto; padding: 28px 20px 60px; }
+  header h1 { font-size: clamp(28px, 4.4vw, 42px); line-height: 1.1; margin: 6px 0 8px; letter-spacing: -0.02em; }
+  .kicker { font-size: 13px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--accent); }
+  .lede { color: var(--muted); font-size: 17px; max-width: 720px; margin: 0; }
+  .live { display: inline-flex; align-items: center; gap: 8px; margin-top: 14px; font-size: 13px; color: var(--muted);
+          background: var(--card); border: 1px solid var(--line); border-radius: 999px; padding: 6px 12px; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 4px rgba(31,157,107,.15); }
+  section { margin-top: 28px; }
+  h2 { font-size: 21px; margin: 0 0 4px; letter-spacing: -0.01em; }
+  .sub { color: var(--muted); font-size: 14px; margin: 0 0 14px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px; }
+  .controls { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+  select { font: inherit; font-size: 16px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line);
+           background: var(--card); color: var(--ink); min-width: min(100%, 360px); }
+  .seg { display: inline-flex; background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 3px; }
+  .seg button { font: inherit; font-size: 14px; border: 0; background: transparent; padding: 7px 12px; border-radius: 8px;
+                color: var(--muted); cursor: pointer; }
+  .seg button[aria-pressed="true"] { background: var(--ink); color: #fff; }
+  .seg button:disabled { opacity: .35; cursor: not-allowed; }
+  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-top: 16px; }
+  .kpi { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px; }
+  .kpi .v { font-size: 28px; font-weight: 700; letter-spacing: -0.02em; }
+  .kpi .l { font-size: 13px; color: var(--muted); }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th { text-align: left; font-size: 12px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .04em;
+       padding: 8px 8px; border-bottom: 1px solid var(--line); }
+  td { padding: 9px 8px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+  tr:last-child td { border-bottom: 0; }
+  td.time { font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  td.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .bar { display: flex; height: 12px; border-radius: 6px; overflow: hidden; background: var(--line); min-width: 120px; }
+  .bar span { display: block; height: 100%; }
+  .b0 { background: var(--ok); } .b1 { background: var(--ok-2); } .b2 { background: var(--amber); }
+  .b3 { background: var(--late); } .b4 { background: var(--bad); } .bc { background: #5b6170; }
+  .legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 12px; color: var(--muted); margin: 4px 0 12px; }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
+  .tag { display: inline-block; font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 999px; margin-left: 6px; }
+  .tag.best { background: rgba(31,157,107,.12); color: var(--ok); }
+  .tag.worst { background: rgba(201,54,47,.10); color: var(--bad); }
+  .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
+  .cols { display: flex; align-items: flex-end; gap: 4px; height: 120px; padding-top: 6px; }
+  .cols div { flex: 1; background: var(--accent); border-radius: 4px 4px 0 0; min-height: 2px; position: relative; opacity: .85; }
+  .cols div:hover { opacity: 1; }
+  .axis { display: flex; gap: 4px; font-size: 11px; color: var(--faint); margin-top: 4px; }
+  .axis span { flex: 1; text-align: center; overflow: hidden; white-space: nowrap; }
+  .hbar { display: grid; grid-template-columns: 190px 1fr 56px; gap: 10px; align-items: center; font-size: 14px; padding: 5px 0; }
+  .hbar .track { height: 14px; background: var(--line); border-radius: 7px; overflow: hidden; }
+  .hbar .fill { height: 100%; background: var(--accent); border-radius: 7px; }
+  .hbar.mine .name { font-weight: 700; }
+  .hbar.mine .fill { background: var(--late); }
+  .note { font-size: 13px; color: var(--muted); }
+  .warn { background: #fff8e6; border: 1px solid #f3dfa8; color: #6b5418; border-radius: 10px; padding: 10px 12px; font-size: 13px; margin-top: 12px; }
+  ul.reasons { margin: 0; padding-left: 18px; font-size: 14px; }
+  footer { margin-top: 36px; font-size: 13px; color: var(--muted); border-top: 1px solid var(--line); padding-top: 18px; }
+  .scroll { overflow-x: auto; }
+  @media (max-width: 600px) { .hbar { grid-template-columns: 120px 1fr 48px; } .hide-sm { display: none; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="kicker">Live rail reliability</div>
+    <h1>Which train should I catch?</h1>
+    <p class="lede">Every scheduled departure on these routes, scored on its real record: how often it actually arrives on time.
+      Pick your journey and avoid the trains that are always late.</p>
+    <div class="live"><span class="dot"></span><span id="updated">Loading…</span></div>
+  </header>
+
+  <section>
+    <div class="controls">
+      <label for="route" class="note" style="width:100%">Your journey</label>
+      <select id="route" aria-label="Choose a route"></select>
+      <div class="seg" role="group" aria-label="Day of the week" id="days">
+        <button data-day="Weekday">Weekdays</button><button data-day="Saturday">Saturday</button><button data-day="Sunday">Sunday</button>
+      </div>
+    </div>
+    <div class="kpis" id="kpis"></div>
+    <div id="sample"></div>
+  </section>
+
+  <section class="card">
+    <h2>Every departure and its record</h2>
+    <p class="sub">Arrival at <span id="toName"></span>, compared with the timetable. Each row is one scheduled train.
+      <b>Reliable*</b> = arrived within 3 minutes, with cancellations counted as failures.</p>
+    <div class="legend">
+      <span><i class="b0"></i>On time</span><span><i class="b1"></i>1–2 min late</span><span><i class="b2"></i>3–4 min</span>
+      <span><i class="b3"></i>5–14 min</span><span><i class="b4"></i>15+ min</span><span><i class="bc"></i>Cancelled</span>
+    </div>
+    <div class="scroll"><table>
+      <thead><tr><th>Departs</th><th>Record</th><th title="Arrived within 3 minutes, counting cancellations as failures">Reliable*</th><th class="hide-sm">Avg late</th><th class="hide-sm">Worst</th><th class="hide-sm">Cancelled</th><th class="hide-sm">Days</th></tr></thead>
+      <tbody id="deps"></tbody>
+    </table></div>
+  </section>
+
+  <section class="grid2">
+    <div class="card">
+      <h2>Best time of day</h2>
+      <p class="sub">% arriving within 3 minutes, by departure hour</p>
+      <div class="cols" id="hours"></div><div class="axis" id="hoursAxis"></div>
+    </div>
+    <div class="card">
+      <h2>Day by day</h2>
+      <p class="sub">% arriving within 3 minutes, each day</p>
+      <div class="cols" id="daily"></div><div class="axis" id="dailyAxis"></div>
+    </div>
+  </section>
+
+  <section class="card" id="reasonsCard">
+    <h2>Why trains on this route were late</h2>
+    <p class="sub">Most common reasons given, where the railway recorded one</p>
+    <ul class="reasons" id="reasons"></ul>
+  </section>
+
+  <section class="card">
+    <h2>Station league</h2>
+    <p class="sub">% of trains arriving within 3 minutes at each station (all operators). Your route's stations are highlighted.</p>
+    <div id="stations"></div>
+  </section>
+
+  <section class="card">
+    <h2>Operator league</h2>
+    <p class="sub">% of station stops within 3 minutes, across the stations tracked here</p>
+    <div id="operators"></div>
+  </section>
+
+  <footer>
+    <p><b>How it works.</b> A small automated job collects yesterday's trains every morning and this page rebuilds itself from them.
+      <b>On time</b> means arriving early or less than a minute late; <b>within 3 min</b> matches the rail industry's "Time to 3" measure.
+      Figures cover the most recent <span id="windowDays"></span> days, so a train seen on only a few days can swing a lot.</p>
+    <p>Only totals are published here: no personal data. Built by <a href="https://github.com/isobel-hannington">Isobel Hannington</a>.</p>
+    <p><b>Train running data: <a href="https://www.realtimetrains.co.uk/">Realtime Trains</a>.</b></p>
+  </footer>
+</div>
+
+<script>
+const ROUTE_ORDER = ['BHM-NOT','NOT-BHM','TAM-NOT','NOT-TAM','SOL-BMO','BMO-SOL'];
+const $ = id => document.getElementById(id);
+const fmt = (v, s = '%') => v === null || v === undefined ? '–' : (Math.round(v * 10) / 10) + s;
+const arr = x => Array.isArray(x) ? x : (x ? [x] : []);
+let DATA, state = { route: null, day: 'Weekday' };
+
+fetch('data/summary.json', { cache: 'no-store' }).then(r => r.json()).then(d => { DATA = d; init(); })
+  .catch(() => { $('updated').textContent = 'Could not load the latest data.'; });
+
+function niceDate(s) { return new Date(s + 'T12:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }); }
+
+function init() {
+  const upd = new Date(DATA.generated_at_utc);
+  $('updated').textContent = `Updated ${upd.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })} · ` +
+    `${DATA.days} days of data · ${DATA.station_calls.toLocaleString('en-GB')} train calls`;
+  $('windowDays').textContent = DATA.days;
+  const sel = $('route');
+  const keys = ROUTE_ORDER.filter(k => DATA.routes[k]).concat(Object.keys(DATA.routes).filter(k => !ROUTE_ORDER.includes(k)));
+  keys.forEach(k => { const r = DATA.routes[k]; const o = document.createElement('option');
+    o.value = k; o.textContent = `${r.from_name} → ${r.to_name}`; sel.appendChild(o); });
+  const fromUrl = new URLSearchParams(location.search).get('route');
+  state.route = keys.includes(fromUrl) ? fromUrl : keys[0];
+  sel.value = state.route;
+  sel.addEventListener('change', () => { state.route = sel.value; render(); });
+  document.querySelectorAll('#days button').forEach(b => b.addEventListener('click', () => { state.day = b.dataset.day; render(); }));
+  render();
+  renderLeagues();
+}
+
+function render() {
+  const r = DATA.routes[state.route];
+  const types = r.day_types || {};
+  if (!types[state.day]) state.day = ['Weekday','Saturday','Sunday'].find(t => types[t]) || 'Weekday';
+  document.querySelectorAll('#days button').forEach(b => {
+    b.disabled = !types[b.dataset.day]; b.setAttribute('aria-pressed', String(b.dataset.day === state.day)); });
+  const t = types[state.day];
+  const s = t.summary;
+  $('toName').textContent = r.to_name;
+  $('kpis').innerHTML = [
+    [fmt(s.on_time_pct), 'arrive on time'], [fmt(s.time_to_3_pct), 'within 3 minutes'],
+    [fmt(s.late_15_pct), '15+ minutes late'], [fmt(s.cancelled_pct), 'cancelled'], [fmt(s.avg_late_min, ' min'), 'average lateness']
+  ].map(([v, l]) => `<div class="kpi"><div class="v">${v}</div><div class="l">${l}</div></div>`).join('');
+
+  const deps = arr(t.departures);
+  const maxDays = Math.max(...deps.map(d => d.days || d.trains), 0);
+  $('sample').innerHTML = maxDays < 5 ? `<div class="warn">Early days: each train has only been seen on ${maxDays} ${state.day === 'Weekday' ? 'weekday' : state.day}${maxDays === 1 ? '' : 's'} so far. The picture firms up as more days are collected.</div>` : '';
+
+  // Reliability per train = share of scheduled runs that arrived within 3 minutes (a cancellation counts as a failure)
+  deps.forEach(d => { const c = d.cancelled_pct || 0;
+    d.reliable = d.time_to_3_pct === null ? (c ? 0 : null) : d.time_to_3_pct * (100 - c) / 100; });
+  const scored = deps.filter(d => (d.days || d.trains) >= Math.min(3, maxDays) && d.reliable !== null);
+  const best = scored.length > 3 ? [...scored].sort((a, b) => b.reliable - a.reliable || a.avg_late_min - b.avg_late_min)[0] : null;
+  const worst = scored.length > 3 ? [...scored].sort((a, b) => a.reliable - b.reliable || b.avg_late_min - a.avg_late_min)[0] : null;
+  $('deps').innerHTML = deps.map(d => {
+    const c = d.cancelled_pct || 0, k = (100 - c) / 100;
+    const ot = d.on_time_pct || 0, t3 = d.time_to_3_pct || 0, l5 = d.late_5_pct || 0, l15 = d.late_15_pct || 0;
+    const parts = d.measured ? [ot, t3 - ot, 100 - t3 - l5, l5 - l15, l15].map(x => Math.max(0, x) * k) : [0, 0, 0, 0, 0];
+    const segs = parts.map((p, i) => `<span class="b${i}" style="width:${p}%"></span>`).join('') + (c ? `<span class="bc" style="width:${c}%"></span>` : '');
+    const bar = d.measured || c ? `<div class="bar" title="${fmt(ot * k)} on time · ${fmt(l15 * k)} 15+ late · ${fmt(c)} cancelled">${segs}</div>` : '<span class="note">no arrivals recorded</span>';
+    const tag = d === best ? '<span class="tag best">Most reliable</span>' : d === worst ? '<span class="tag worst">Least reliable</span>' : '';
+    return `<tr><td class="time">${d.dep}${tag}</td><td>${bar}</td><td class="num">${fmt(d.reliable)}</td>
+      <td class="num hide-sm">${fmt(d.avg_late_min, ' min')}</td><td class="num hide-sm">${d.worst_late_min ?? '–'}${d.worst_late_min !== null && d.worst_late_min !== undefined ? ' min' : ''}</td>
+      <td class="num hide-sm">${d.cancelled_pct ? fmt(d.cancelled_pct) : '–'}</td><td class="num hide-sm">${d.days || d.trains}</td></tr>`;
+  }).join('') || '<tr><td colspan="7" class="note">No trains recorded for this day type yet.</td></tr>';
+
+  cols('hours', 'hoursAxis', arr(t.by_hour).map(h => ({ v: h.time_to_3_pct, label: String(h.hour).padStart(2, '0'),
+    tip: `${String(h.hour).padStart(2,'0')}:00–${String(h.hour).padStart(2,'0')}:59 · ${fmt(h.time_to_3_pct)} within 3 min · ${h.trains} trains` })));
+  cols('daily', 'dailyAxis', arr(r.daily).map(d => ({ v: d.time_to_3_pct, label: niceDate(d.date).split(' ')[0],
+    tip: `${niceDate(d.date)} · ${fmt(d.time_to_3_pct)} within 3 min · ${d.trains} trains` })));
+
+  const reasons = arr(r.top_reasons);
+  const anyReasons = Object.values(DATA.routes).some(x => arr(x.top_reasons).length);
+  $('reasonsCard').style.display = anyReasons ? '' : 'none';
+  $('reasons').innerHTML = reasons.length ? reasons.map(x => `<li>${esc(x.reason)} <span class="note">(${x.trains} train${x.trains === 1 ? '' : 's'})</span></li>`).join('')
+    : '<li class="note">No reasons recorded on this route yet.</li>';
+  history.replaceState(null, '', `?route=${state.route}`);
+  renderLeagues();
+}
+
+function cols(id, axisId, items) {
+  $(id).innerHTML = items.map(x => `<div title="${x.tip}" style="height:${Math.max(2, x.v || 0)}%"></div>`).join('');
+  const step = Math.ceil(items.length / 12);
+  $(axisId).innerHTML = items.map((x, i) => `<span>${i % step === 0 ? x.label : ''}</span>`).join('');
+}
+
+function renderLeagues() {
+  const r = DATA.routes[state.route] || {};
+  const mine = [r.from, r.to];
+  $('stations').innerHTML = arr(DATA.stations).map(s => hbar(s.name || s.crs, s.time_to_3_pct, mine.includes(s.crs),
+    `${s.trains.toLocaleString('en-GB')} trains · ${fmt(s.on_time_pct)} on time · ${fmt(s.cancelled_pct)} cancelled`)).join('');
+  $('operators').innerHTML = arr(DATA.operators).map(o => hbar(o.operator, o.time_to_3_pct, false,
+    `${o.trains.toLocaleString('en-GB')} station stops · ${fmt(o.cancelled_pct)} cancelled`)).join('');
+}
+
+function hbar(name, v, mine, tip) {
+  return `<div class="hbar${mine ? ' mine' : ''}" title="${tip}"><span class="name">${esc(name)}</span>
+    <div class="track"><div class="fill" style="width:${v || 0}%"></div></div><span class="num">${fmt(v)}</span></div>`;
+}
+function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+</script>
+</body>
+</html>
